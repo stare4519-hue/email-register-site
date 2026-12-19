@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>账号注册</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; background: #f4f6fb; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 16px; }
+  .card { background: #fff; width: 100%; max-width: 400px; border-radius: 16px; padding: 32px 28px; box-shadow: 0 8px 32px rgba(0,0,0,.08); }
+  h1 { font-size: 22px; text-align: center; margin-bottom: 6px; }
+  .sub { text-align: center; color: #888; font-size: 13px; margin-bottom: 24px; }
+  .tabs { display: flex; background: #eef1f7; border-radius: 10px; padding: 4px; margin-bottom: 20px; }
+  .tabs button { flex: 1; border: 0; background: transparent; padding: 9px; border-radius: 8px; font-size: 15px; cursor: pointer; color: #666; }
+  .tabs button.on { background: #fff; color: #111; font-weight: 600; box-shadow: 0 1px 4px rgba(0,0,0,.1); }
+  label { display: block; font-size: 13px; color: #555; margin: 14px 0 6px; }
+  input { width: 100%; padding: 11px 12px; border: 1px solid #dde2ec; border-radius: 10px; font-size: 15px; outline: none; }
+  input:focus { border-color: #4a6cf7; }
+  .row { display: flex; gap: 8px; }
+  .row input { flex: 1; }
+  .code-btn { white-space: nowrap; padding: 0 14px; border: 1px solid #4a6cf7; color: #4a6cf7; background: #fff; border-radius: 10px; cursor: pointer; font-size: 14px; }
+  .code-btn:disabled { border-color: #ccc; color: #aaa; cursor: default; }
+  .main-btn { width: 100%; margin-top: 22px; padding: 13px; border: 0; border-radius: 10px; background: #4a6cf7; color: #fff; font-size: 16px; font-weight: 600; cursor: pointer; }
+  .msg { margin-top: 14px; font-size: 14px; text-align: center; min-height: 20px; }
+  .msg.err { color: #d33; } .msg.ok { color: #1a9e4b; }
+  .hidden { display: none; }
+  .me { text-align: center; }
+  .me .avatar { width: 64px; height: 64px; border-radius: 50%; background: #4a6cf7; color: #fff; font-size: 26px; line-height: 64px; margin: 0 auto 12px; }
+  .me .name { font-size: 19px; font-weight: 600; }
+  .me .mail, .me .time { color: #888; font-size: 13px; margin-top: 4px; }
+</style>
+</head>
+<body>
+<div class="card">
+  <div id="authView">
+    <h1>欢迎</h1>
+    <div class="sub">使用邮箱注册 / 登录账号</div>
+    <div class="tabs">
+      <button id="tabReg" class="on" onclick="switchTab('reg')">注册</button>
+      <button id="tabLogin" onclick="switchTab('login')">登录</button>
+    </div>
+    <label>邮箱</label>
+    <input id="email" type="email" placeholder="you@example.com" autocomplete="email">
+    <div id="nickWrap">
+      <label>昵称（选填）</label>
+      <input id="nickname" type="text" placeholder="怎么称呼你">
+    </div>
+    <div id="codeWrap" class="hidden">
+      <label>邮箱验证码</label>
+      <div class="row">
+        <input id="code" type="text" inputmode="numeric" placeholder="6 位验证码">
+        <button class="code-btn" id="sendBtn" onclick="sendCode()">发送验证码</button>
+      </div>
+    </div>
+    <label>密码</label>
+    <input id="password" type="password" placeholder="至少 6 位" autocomplete="current-password">
+    <button class="main-btn" id="submitBtn" onclick="submit()">注册账号</button>
+    <div class="msg" id="msg"></div>
+  </div>
+  <div id="meView" class="me hidden">
+    <div class="avatar" id="avatar">?</div>
+    <div class="name" id="meName"></div>
+    <div class="mail" id="meMail"></div>
+    <div class="time" id="meTime"></div>
+    <button class="main-btn" onclick="logout()">退出登录</button>
+  </div>
+</div>
+<script>
+let mode = 'reg', requireCode = false;
+const $ = id => document.getElementById(id);
+function showMsg(t, ok) { const m = $('msg'); m.textContent = t; m.className = 'msg ' + (ok ? 'ok' : 'err'); }
+function switchTab(m) {
+  mode = m;
+  $('tabReg').classList.toggle('on', m === 'reg');
+  $('tabLogin').classList.toggle('on', m === 'login');
+  $('nickWrap').classList.toggle('hidden', m !== 'reg');
+  $('codeWrap').classList.toggle('hidden', !(m === 'reg' && requireCode));
+  $('submitBtn').textContent = m === 'reg' ? '注册账号' : '登录';
+  showMsg('', true);
+}
+async function api(path, body) {
+  const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.error || '请求失败');
+  return d;
+}
+async function sendCode() {
+  const email = $('email').value.trim();
+  if (!email) return showMsg('先填邮箱');
+  try {
+    const d = await api('/api/send-code', { email });
+    showMsg(d.message, true);
+    let s = 60; const btn = $('sendBtn'); btn.disabled = true;
+    const timer = setInterval(() => { btn.textContent = --s + 's 后重发'; if (s <= 0) { clearInterval(timer); btn.disabled = false; btn.textContent = '发送验证码'; } }, 1000);
+  } catch (e) { showMsg(e.message); }
+}
+async function submit() {
+  const email = $('email').value.trim(), password = $('password').value;
+  try {
+    const d = mode === 'reg'
+      ? await api('/api/register', { email, password, nickname: $('nickname').value.trim(), code: $('code').value.trim() })
+      : await api('/api/login', { email, password });
+    localStorage.setItem('token', d.token);
+    showMe();
+  } catch (e) { showMsg(e.message); }
+}
+async function showMe() {
+  const token = localStorage.getItem('token');
+  if (!token) return;
+  const r = await fetch('/api/me', { headers: { Authorization: 'Bearer ' + token } });
+  if (!r.ok) { localStorage.removeItem('token'); return; }
+  const u = await r.json();
+  $('authView').classList.add('hidden'); $('meView').classList.remove('hidden');
+  $('avatar').textContent = (u.nickname || '?')[0].toUpperCase();
+  $('meName').textContent = u.nickname;
+  $('meMail').textContent = u.email;
+  $('meTime').textContent = '注册于 ' + new Date(u.createdAt).toLocaleString('zh-CN');
+}
+async function logout() {
+  await fetch('/api/logout', { method: 'POST', headers: { Authorization: 'Bearer ' + localStorage.getItem('token') } });
+  localStorage.removeItem('token'); location.reload();
+}
+fetch('/api/config').then(r => r.json()).then(c => { requireCode = c.requireCode; switchTab('reg'); });
+showMe();
+</script>
+</body>
+</html>
