@@ -27,7 +27,7 @@ const SMTP = {
 const SMTP_READY = !!(SMTP.host && SMTP.user && SMTP.pass);
 const REQUIRE_CODE = process.env.REQUIRE_CODE === '1' && SMTP_READY;
 
-const DATA_FILE = path.join(__dirname, 'data.json');
+const DATA_FILE = process.env.VERCEL ? '/tmp/data.json' : path.join(__dirname, 'data.json');
 function loadData() {
   try { return JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')); }
   catch { return { users: [] }; }
@@ -47,16 +47,20 @@ function verifyPassword(pw, stored) {
   return crypto.timingSafeEqual(Buffer.from(hash), Buffer.from(test));
 }
 
-// 登录会话（内存，重启失效；正式用可换数据库）
-const sessions = new Map(); // token -> email
+// 登录令牌：HMAC 签名、无状态（serverless 多实例通用）
+const TOKEN_SECRET = process.env.TOKEN_SECRET || 'dev-secret-change-me';
 function makeToken(email) {
-  const t = crypto.randomBytes(32).toString('hex');
-  sessions.set(t, email);
-  return t;
+  const payload = Buffer.from(email).toString('base64url');
+  const sig = crypto.createHmac('sha256', TOKEN_SECRET).update(payload).digest('base64url');
+  return payload + '.' + sig;
 }
 function authEmail(req) {
   const t = (req.headers.authorization || '').replace('Bearer ', '');
-  return sessions.get(t) || null;
+  const [payload, sig] = t.split('.');
+  if (!payload || !sig) return null;
+  const expect = crypto.createHmac('sha256', TOKEN_SECRET).update(payload).digest('base64url');
+  if (!crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expect))) return null;
+  return Buffer.from(payload, 'base64url').toString();
 }
 
 // 验证码（内存，5 分钟有效）
@@ -143,11 +147,7 @@ app.get('/api/me', (req, res) => {
 });
 
 // 退出
-app.post('/api/logout', (req, res) => {
-  const t = (req.headers.authorization || '').replace('Bearer ', '');
-  sessions.delete(t);
-  res.json({ ok: true });
-});
+app.post('/api/logout', (req, res) => { res.json({ ok: true }); }); // 无状态令牌，退出由前端清 token
 
 // 管理员：查看全部注册用户（请求头 x-admin-password）
 app.get('/api/admin/users', (req, res) => {
@@ -156,7 +156,9 @@ app.get('/api/admin/users', (req, res) => {
   res.json({ total: db.users.length, users: db.users.map(u => ({ email: u.email, nickname: u.nickname, createdAt: u.createdAt })) });
 });
 
-app.listen(PORT, () => {
+if (!process.env.VERCEL) app.listen(PORT, () => {
   console.log(`自助注册站已启动: http://localhost:${PORT}`);
   console.log(`验证码: ${REQUIRE_CODE ? '已开启' : '未开启（配 SMTP + REQUIRE_CODE=1 后开启）'}`);
 });
+
+module.exports = app;
